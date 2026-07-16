@@ -1,0 +1,28 @@
+# CV AI Debug Assistant
+# Defense-in-depth: block direct HTTP access to internal state files.
+# These files already guard themselves in PHP (rescue-config.php only
+# defines a constant; rescue-lockout.php exits unless included with a
+# constant only emergency-log-view.php defines), so this is a second
+# layer, not the only layer. Apache only - if you're on Nginx, add an
+# equivalent `location` block denying these two filenames in your
+# server config, since Nginx does not read .htaccess files.
+
+<IfModule mod_authz_core.c>
+    <Files "rescue-config.php">
+        Require all denied
+    </Files>
+    <Files "rescue-lockout.php">
+        Require all denied
+    </Files>
+</IfModule>
+
+<IfModule !mod_authz_core.c>
+    <Files "rescue-config.php">
+        Order allow,deny
+        Deny from all
+    </Files>
+    <Files "rescue-lockout.php">
+        Order allow,deny
+        Deny from all
+    </Files>
+</IfModule>

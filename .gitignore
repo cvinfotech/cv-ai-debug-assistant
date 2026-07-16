@@ -1,0 +1,36 @@
+# === Runtime-generated files (created by the plugin itself, per-site) ===
+# rescue-lockout.php stores per-IP failed-login state and is regenerated
+# automatically the first time someone hits the Emergency Rescue page.
+# It's meaningless outside the specific server it was created on, and
+# committing it would just create noise/merge conflicts.
+rescue-lockout.php
+
+# === Logs ===
+*.log
+debug.log
+
+# === OS junk ===
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# === Editor / IDE ===
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+
+# === Dependency folders (only relevant if you add build tooling later) ===
+node_modules/
+vendor/
+
+# === Build artifacts ===
+# The release workflow builds its ZIP outside the repo (in $RUNNER_TEMP),
+# so these only matter if you ever run a similar build locally.
+*.zip
+build/
+dist/
+
+# === Environment / secrets (only relevant if you ever add a build step
+# that reads local secrets - the plugin itself doesn't use .env files) ===
+.env

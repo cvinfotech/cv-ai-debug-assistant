@@ -1,0 +1,154 @@
+name: Release
+
+# Runs only when a tag starting with "v" is pushed (e.g. v1.2.0, v1.2.1).
+# Nothing runs on normal commits/pushes to branches.
+on:
+  push:
+    tags:
+      - "v*"
+
+# Least-privilege: this workflow only needs to write releases, nothing else.
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # Reusability: the plugin slug is derived from the repository name
+      # rather than hardcoded, so this file can be copied into other
+      # plugin repos with zero edits as long as <repo-name>.php is the
+      # main plugin file at the repo root (the standard WP plugin layout).
+      - name: Determine plugin slug
+        id: slug
+        run: |
+          SLUG="${GITHUB_REPOSITORY#*/}"
+          echo "slug=${SLUG}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract version from Git tag
+        id: tag
+        run: |
+          TAG="${GITHUB_REF#refs/tags/}"
+          VERSION="${TAG#v}"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Locate main plugin file
+        id: mainfile
+        run: |
+          SLUG="${{ steps.slug.outputs.slug }}"
+          FILE="${SLUG}.php"
+
+          if [ ! -f "$FILE" ]; then
+            echo "::error::Expected main plugin file '${FILE}' at the repository root but it was not found. This workflow assumes the WordPress-standard layout: <repo-name>/<repo-name>.php."
+            exit 1
+          fi
+
+          echo "file=${FILE}" >> "$GITHUB_OUTPUT"
+
+      - name: Extract plugin display name
+        id: pluginname
+        run: |
+          FILE="${{ steps.mainfile.outputs.file }}"
+          NAME=$(grep -m1 -i "Plugin Name:" "$FILE" | sed -E 's/.*Plugin Name:[[:space:]]*//I' | tr -d '\r' | xargs)
+
+          if [ -z "$NAME" ]; then
+            NAME="${{ steps.slug.outputs.slug }}"
+          fi
+
+          echo "name=${NAME}" >> "$GITHUB_OUTPUT"
+
+      # Fail loudly and clearly if the tag, the plugin header, and readme.txt
+      # ever disagree on the version number - this is what stops a mistagged
+      # release from ever reaching a real download link.
+      - name: Validate version consistency
+        run: |
+          TAG_VERSION="${{ steps.tag.outputs.version }}"
+          FILE="${{ steps.mainfile.outputs.file }}"
+
+          HEADER_VERSION=$(grep -m1 -i "Version:" "$FILE" | sed -E 's/.*Version:[[:space:]]*//I' | tr -d '\r' | xargs)
+          README_VERSION=$(grep -m1 -i "Stable tag:" readme.txt | sed -E 's/.*Stable tag:[[:space:]]*//I' | tr -d '\r' | xargs)
+
+          echo "Git tag version:       ${TAG_VERSION}"
+          echo "Plugin header version: ${HEADER_VERSION}"
+          echo "readme.txt Stable tag: ${README_VERSION}"
+
+          FAILED=0
+
+          if [ "$TAG_VERSION" != "$HEADER_VERSION" ]; then
+            echo "::error::Version mismatch - Git tag is v${TAG_VERSION} but ${FILE} declares 'Version: ${HEADER_VERSION}'. Update the plugin header (or re-tag) so these match."
+            FAILED=1
+          fi
+
+          if [ "$TAG_VERSION" != "$README_VERSION" ]; then
+            echo "::error::Version mismatch - Git tag is v${TAG_VERSION} but readme.txt declares 'Stable tag: ${README_VERSION}'. Update readme.txt (or re-tag) so these match."
+            FAILED=1
+          fi
+
+          if [ "$FAILED" -eq 1 ]; then
+            echo "::error::Release aborted - fix the version mismatch above, then delete and re-push the tag."
+            exit 1
+          fi
+
+          echo "✅ Version check passed - tag, plugin header, and readme.txt all agree on ${TAG_VERSION}."
+
+      # Build a clean copy of the plugin into a directory OUTSIDE the repo
+      # checkout, so the build folder can never accidentally get copied
+      # into itself. Only files needed by a working WordPress install ship
+      # in the zip - everything development/repo-only is excluded.
+      - name: Build clean plugin ZIP
+        run: |
+          SLUG="${{ steps.slug.outputs.slug }}"
+          BUILD_ROOT="${RUNNER_TEMP}/plugin-build"
+          BUILD_DIR="${BUILD_ROOT}/${SLUG}"
+
+          mkdir -p "$BUILD_DIR"
+
+          rsync -av \
+            --exclude=".git" \
+            --exclude=".github" \
+            --exclude=".gitignore" \
+            --exclude=".gitattributes" \
+            --exclude=".DS_Store" \
+            --exclude="Thumbs.db" \
+            --exclude="README.md" \
+            --exclude="LICENSE" \
+            --exclude="node_modules" \
+            --exclude="vendor" \
+            --exclude="tests" \
+            --exclude="*.zip" \
+            --exclude="composer.json" \
+            --exclude="composer.lock" \
+            --exclude="package.json" \
+            --exclude="package-lock.json" \
+            --exclude="phpunit.xml" \
+            --exclude="phpunit.xml.dist" \
+            --exclude="phpcs.xml" \
+            --exclude="phpcs.xml.dist" \
+            --exclude=".editorconfig" \
+            --exclude=".eslintrc*" \
+            --exclude=".prettierrc*" \
+            --exclude=".babelrc*" \
+            ./ "${BUILD_DIR}/"
+
+          cd "$BUILD_ROOT"
+          zip -r "${GITHUB_WORKSPACE}/${SLUG}.zip" "${SLUG}"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          SLUG="${{ steps.slug.outputs.slug }}"
+          TAG="${{ steps.tag.outputs.tag }}"
+          VERSION="${{ steps.tag.outputs.version }}"
+          NAME="${{ steps.pluginname.outputs.name }}"
+
+          gh release create "$TAG" \
+            "${SLUG}.zip" \
+            --title "${NAME} ${TAG}" \
+            --generate-notes \
+            --latest
