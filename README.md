@@ -212,7 +212,7 @@ day-to-day suggestions are especially welcome.
 
 ## 🔒 Security Policy
 
-If you discover a security vulnerability, please email **security@cvinfotech.com** instead of
+If you discover a security vulnerability, please email **support@cvinfotech.com** instead of
 opening a public issue. We'll acknowledge within 48 hours and credit you in the changelog once
 a fix ships, unless you'd prefer otherwise.
 
